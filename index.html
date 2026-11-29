@@ -923,7 +923,9 @@ function checkType(){
   const homo=ses.cur.type==='listen_type'&&HOMO.some(g=>g.includes(v)&&acc.some(x=>g.includes(x)));
   // Türkçesi birebir aynı olan başka bir kelime yazıldıysa (child/kid, bicycle/bike) o da doğru sayılır
   const syn=ses.cur.type==='type'&&W.some(x=>x.tr===w.tr&&x.head.split(/,\s*/).map(norm).includes(v));
-  const ok=acc.includes(v)||acc.some(x=>sq(x)===sq(v))||homo||syn;
+  // "a, an" gibi iki biçimli kelimede ikisini birden yazmak da doğrudur (a an / a, an / an a)
+  const typed=v.split(/[\s,\/]+/).filter(Boolean),both=typed.length>1&&typed.every(x=>acc.includes(x));
+  const ok=acc.includes(v)||acc.some(x=>sq(x)===sq(v))||both||homo||syn;
   if(!ok){const o=W.find(x=>norm(x.head)===v&&x.id!==w.id);if(o)ses.conf=o.id}
   answer(ok);
 }
