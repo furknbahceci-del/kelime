@@ -231,6 +231,22 @@ nav{z-index:5;isolation:isolate}
 .toast{pointer-events:none}
 .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
 #ses .row>.qlabel{margin-top:0}
+.mapw{overflow-x:auto;margin:10px -16px -8px;scrollbar-width:none}.mapw::-webkit-scrollbar{display:none}
+.map{position:relative;height:136px}.map svg{position:absolute;left:0;top:0}
+.mnode{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff;background:var(--line);border:0;padding:0;box-shadow:0 3px 0 rgba(0,0,0,.14)}
+.mnode.big{width:46px;height:46px;margin:-23px 0 0 -23px;font-size:22px}
+.mnode.todo{color:var(--mut);box-shadow:none}.mnode.todo.big{filter:grayscale(1);opacity:.55}
+.mnode.cur{background:var(--card);border:4px solid var(--c);color:var(--c);animation:pulse 1.6s infinite;font-size:12px}
+.mlab{position:absolute;transform:translateX(-50%);font-size:10px;color:var(--mut);font-weight:700;white-space:nowrap}
+.mbub{position:absolute;transform:translate(-50%,0);background:var(--c);color:#fff;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.mbub:after{content:'';position:absolute;left:50%;bottom:-4px;width:8px;height:8px;background:var(--c);transform:translateX(-50%) rotate(45deg)}
+.rdtext{font-size:19px;line-height:1.8}.rdmini{font-size:15px;line-height:1.6;max-height:30vh;overflow:auto;margin-top:10px}
+.rw{cursor:pointer;border-radius:4px;padding:0 1px}
+.rw.k2{text-decoration:underline;text-decoration-color:var(--ac);text-underline-offset:4px;text-decoration-thickness:2px}
+.rw.k1{text-decoration:underline dotted;text-decoration-color:var(--mut);text-underline-offset:4px}
+.rw.on{background:var(--ac2)}
+.rdq{font-size:19px;font-weight:700;margin-top:14px}
+.blank{color:var(--ac);letter-spacing:1px}
 </style>
 </head>
 <body>
@@ -251,6 +267,8 @@ nav{z-index:5;isolation:isolate}
 <script src="icons.js"></script>
 <script src="cats.js"></script>
 <script src="words.js"></script>
+<script src="reads.js"></script>
+<script src="colls.js"></script>
 <script>
 'use strict';
 /* ---------- yardımcılar ---------- */
@@ -312,6 +330,7 @@ function load(){
   s.set=Object.assign({daily:20,accent:'en-US',rate:0.9,remH:20,remM:0},s.set||{});
   if(!isObj(s.tn)||!Array.isArray(s.tn.ids))s.tn={day:today(),ids:[]};s.tn.ids=s.tn.ids.filter(x=>typeof x==='string');if(!Array.isArray(s.custom))s.custom=[];s.custom=s.custom.filter(x=>isObj(x)&&typeof x.w==='string'&&x.w.trim()&&typeof x.tr==='string');if(!Array.isArray(s.exams))s.exams=[];
   if(!isObj(s.miss)){s.miss={};const t=today();for(const id in s.cards){const c=s.cards[id];if(c&&c.lw>=t-7&&c.s>c.c)s.miss[id]={n:1,d:c.lw}}} // ilk kurulum: son 7 günün yanlışları
+  if(!isObj(s.rd))s.rd={};if(!isObj(s.co))s.co={};
   if(!s.m1){if(s.best)delete s.best.speed;s.m1=1} // eski hızlı tur rekoru aynı kelimelerle yapılmıştı: bir kez sıfırla
   return s;
 }
@@ -319,7 +338,7 @@ function save(){
   if(S.tn.day!==today())S.tn={day:today(),ids:[]};
   S.rev=Date.now();
   try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Kaydedilemedi: telefonda yer kalmamış olabilir')}
-  pushState();
+  pushState();shadow();
 }
 function refreshIfStale(){ // uygulama başka bir pencerede (sekme / kurulu uygulama) güncellendiyse yeni hâlini oku
   if(ses||act)return;
@@ -376,6 +395,121 @@ function grade(id,ok){
   c.g=today();
 }
 
+/* ---------- otomatik yedek ----------
+   1) Her kayıtta ilerlemenin bir kopyası telefonun ikinci bir deposuna (IndexedDB) yazılır; son 7 çalışma günü ayrı ayrı saklanır.
+   2) Asıl kayıt boş gelirse açılışta bu kopyadan kendiliğinden geri yüklenir.
+   3) Belirlenen aralıkta (varsayılan 7 gün) ana ekranda tek dokunuşluk dosya yedeği hatırlatması çıkar. */
+let bkReady=false,bkT=0;
+const nCards=o=>o&&o.cards&&typeof o.cards==='object'?Object.keys(o.cards).length:0;
+function idb(){return new Promise((res,rej)=>{if(!window.indexedDB)return rej(0);const r=indexedDB.open('kelime-yedek',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbDo(mode,fn){const d=await idb();return new Promise((res,rej)=>{const tx=d.transaction('s',mode),q=fn(tx.objectStore('s'));tx.oncomplete=()=>{d.close();res(q&&q.result)};tx.onerror=tx.onabort=()=>{d.close();rej(tx.error)}})}
+const idbGet=k=>idbDo('readonly',o=>o.get(k)),idbPut=(k,v)=>idbDo('readwrite',o=>o.put(v,k)),idbDel=k=>idbDo('readwrite',o=>o.delete(k));
+const snapKeys=async()=>((await idbDo('readonly',o=>o.getAllKeys()))||[]).filter(k=>/^d\d+$/.test(k)).sort((a,b)=>+b.slice(1)-+a.slice(1));
+function shadow(){
+  if(!bkReady)return;clearTimeout(bkT);
+  bkT=setTimeout(async()=>{
+    try{
+      if(!nCards(S))return; // boş durum, yedeğin üzerine yazılmaz
+      const js=JSON.stringify(S);
+      await idbPut('cur',js);await idbPut('d'+today(),js);
+      for(const k of (await snapKeys()).slice(7))await idbDel(k);
+    }catch(e){}
+  },1500);
+}
+async function bkInit(){
+  try{
+    if(!nCards(S)&&!S.rst){
+      const js=await idbGet('cur'),d=js&&JSON.parse(js);
+      if(nCards(d)>0&&!nCards(S)){
+        localStorage.setItem(KEY,js);S=load();syncCustom();fixToday();bkReady=true;save();
+        if(!ses&&!act)render();
+        toast('İlerlemen otomatik yedekten geri getirildi ('+nCards(S)+' kelime)');
+      }
+    }
+  }catch(e){}
+  bkReady=true;shadow();
+}
+const bkName=()=>'kelime-yedek-'+new Date().toISOString().slice(0,10);
+let _csf=null;
+const canShareF=()=>{if(_csf==null){try{_csf=!!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'a.txt',{type:'text/plain'})]}))}catch(e){_csf=false}}return _csf};
+const bkEvery=()=>S.set.bkEvery==null?7:+S.set.bkEvery;
+const bkDue=()=>{const t=today();return bkEvery()>0&&nCards(S)>=20&&t-(S.bk||0)>=bkEvery()&&(S.bkS||0)<=t};
+async function shareBackup(){
+  try{
+    const f=new File([JSON.stringify(Object.assign({},S,{bk:today()}))],bkName()+'.txt',{type:'text/plain'});
+    if(!navigator.canShare||!navigator.canShare({files:[f]}))throw 0;
+    await navigator.share({files:[f],title:'Kelime Defterim yedeği'});
+    S.bk=today();save();if(!ses&&!act)render();toast('Yedek gönderildi');
+  }catch(e){if(e&&e.name==='AbortError')return;exportData()}
+}
+async function showSnaps(){
+  let rows=[];
+  try{for(const k of await snapKeys()){let n=0;try{n=nCards(JSON.parse(await idbGet(k)))}catch(e){}rows.push([k,n])}}catch(e){}
+  openModal(`<h2 style="margin-top:0">Otomatik yedekler</h2>
+  <p class="mut sm">Uygulama, çalıştığın son 7 günün sonundaki durumunu bu telefonda ayrıca saklar. Bir şey ters giderse o güne dönebilirsin.</p>
+  ${rows.length?rows.map(([k,n])=>`<div class="wrow"><div class="grow"><b>${dayStr(+k.slice(1),{weekday:'long'})}</b><div class="mut sm">${n} kelime</div></div><button class="btn smb sec" onclick="restoreSnap('${k}')">Bu güne dön</button></div>`).join(''):'<p class="mut">Henüz otomatik yedek yok. İlk çalışmandan sonra oluşur.</p>'}
+  <button class="btn wide" style="margin-top:14px" onclick="closeModal()">Kapat</button>`);
+}
+async function restoreSnap(k){
+  if(!confirm('Şu anki ilerlemenin yerine o günün sonundaki durum yüklenecek. Emin misin?'))return;
+  try{
+    const js=await idbGet(k);if(!nCards(JSON.parse(js)))throw 0;
+    try{localStorage.setItem(KEY+'-prev',localStorage.getItem(KEY)||'')}catch(e){}
+    localStorage.setItem(KEY,js);S=load();syncCustom();fixToday();save();closeModal();render();toast('Geri yüklendi');
+  }catch(e){toast('Bu yedek açılamadı')}
+}
+
+/* ---------- metindeki kelimeyi listedeki kelimeye bağlama ---------- */
+const IRR={am:'be',is:'be',are:'be',was:'be',were:'be',been:'be',has:'have',had:'have',does:'do',did:'do',done:'do',went:'go',gone:'go',goes:'go',got:'get',made:'make',said:'say',saw:'see',seen:'see',came:'come',took:'take',taken:'take',gave:'give',given:'give',knew:'know',known:'know',thought:'think',told:'tell',found:'find',felt:'feel',kept:'keep',bought:'buy',brought:'bring',ate:'eat',eaten:'eat',drank:'drink',wrote:'write',written:'write',ran:'run',sat:'sit',stood:'stand',met:'meet',paid:'pay',sent:'send',spoke:'speak',spoken:'speak',slept:'sleep',taught:'teach',heard:'hear',began:'begin',begun:'begin',broke:'break',broken:'break',chose:'choose',chosen:'choose',drove:'drive',driven:'drive',fell:'fall',fallen:'fall',flew:'fly',forgot:'forget',forgotten:'forget',grew:'grow',grown:'grow',held:'hold',lost:'lose',sold:'sell',spent:'spend',swam:'swim',understood:'understand',won:'win',wore:'wear',caught:'catch',built:'build',became:'become',meant:'mean',sang:'sing',threw:'throw',woke:'wake',children:'child',men:'man',women:'woman',feet:'foot',teeth:'tooth',"can't":'can',"won't":'will',me:'i',him:'he',them:'they',us:'we',these:'this',those:'that'};
+const SUF=[[/'s$/,''],[/n't$/,''],[/'(ll|re|ve|d|m)$/,''],[/ies$/,'y'],[/ied$/,'y'],[/es$/,''],[/s$/,''],[/ed$/,''],[/d$/,''],[/ing$/,''],[/ing$/,'e'],[/(.)\1ing$/,'$1'],[/(.)\1ed$/,'$1'],[/ier$/,'y'],[/iest$/,'y'],[/er$/,''],[/est$/,''],[/r$/,''],[/st$/,''],[/ily$/,'y'],[/ly$/,'']];
+let _hw=null;
+function lemma(t){
+  if(!_hw){_hw={};W.forEach(w=>{if(w.lv==='ME')return;w.head.split(/,\s*/).forEach(h=>{h=h.toLowerCase();if(!_hw[h])_hw[h]=w})})}
+  t=String(t).toLowerCase().replace(/’/g,"'");
+  if(_hw[t])return _hw[t];
+  if(IRR[t]&&_hw[IRR[t]])return _hw[IRR[t]];
+  for(const[re,r]of SUF){if(re.test(t)){const x=t.replace(re,r);if((x.length>1||x==='i')&&_hw[x])return _hw[x]}}
+  return null;
+}
+const curLv=()=>Math.max(0,...Object.keys(S.cards).map(id=>B[id]?LEVELS.indexOf(B[id].lv):-1)); // ulaştığın en yüksek seviye
+
+/* ---------- seviye haritası ---------- */
+const LVH={A1:'#10b981',A2:'#3b82f6',B1:'#8b5cf6',B2:'#ec4899'};
+function mapStops(){ // her seviyede 100 kelimede bir durak; son durak seviyenin tamamı
+  const out=[];
+  LEVELS.forEach(lv=>{
+    const all=W.filter(w=>w.lv===lv),n=all.length;if(!n)return;
+    const st=all.filter(w=>S.cards[w.id]).length,ats=[];
+    for(let k=100;k<n-49;k+=100)ats.push(k);ats.push(n);
+    ats.forEach((at,i)=>out.push({lv,at,prev:i?ats[i-1]:0,st,done:st>=at,last:at===n}));
+  });
+  return out;
+}
+function mapCard(){
+  const st=mapStops();if(!st.length)return'';
+  const cur=st.findIndex(x=>!x.done),DX=64,X0=44;
+  const pt=i=>[X0+i*DX,72+18*Math.sin(i*1.05)];
+  const wd=X0*2+(st.length-1)*DX;
+  let paths='';
+  for(let i=1;i<st.length;i++){
+    const[a,b]=pt(i-1),[c,d]=pt(i),x=st[i];
+    paths+=`<path d="M${a} ${b.toFixed(1)}C${a+DX/2} ${b.toFixed(1)},${c-DX/2} ${d.toFixed(1)},${c} ${d.toFixed(1)}" fill="none" stroke="${x.done?LVH[x.lv]:i===cur?LVH[x.lv]:'var(--line)'}" stroke-width="6" stroke-linecap="round" ${x.done?'':'stroke-dasharray="2 11"'} ${i===cur?'opacity=".7"':''}/>`;
+  }
+  const nodes=st.map((x,i)=>{
+    const[px,py]=pt(i),c=i===cur,left=x.at-x.st;
+    return `<button class="mnode ${x.last?'big':''} ${x.done?'':c?'cur':'todo'}" style="left:${px}px;top:${py.toFixed(1)}px;${x.done?'background:'+LVH[x.lv]:''};--c:${LVH[x.lv]}" onclick="toast('${x.lv} · ${x.at} kelime: ${x.done?'tamamlandı ✓':left+' kelime kaldı'}')">${x.last?'🏆':x.done?'✓':c?x.st-x.prev:''}</button>
+    <span class="mlab" style="left:${px}px;top:${(py+(x.last?27:21)).toFixed(1)}px">${x.lv} · ${x.at}</span>
+    ${c?`<span class="mbub" style="left:${px}px;top:${(py-(x.last?52:46)).toFixed(1)}px;--c:${LVH[x.lv]}">${left} kelime kaldı</span>`:''}`}).join('');
+  const nx=cur<0?null:st[cur];
+  return `<div class="card"><div class="row"><b class="grow">🗺️ Yolculuğun</b><span class="mut sm">${nx?'Sıradaki durak: '+nx.lv+' · '+nx.at:'Tüm duraklar tamam 🎉'}</span></div>
+  <div class="mapw" id="mapw" data-x="${pt(cur<0?st.length-1:cur)[0]}"><div class="map" style="width:${wd}px"><svg width="${wd}" height="136">${paths}</svg>${nodes}</div></div></div>`;
+}
+function mapCheck(){ // yeni bir durağa varıldıysa kutla
+  const d=mapStops().filter(x=>x.done),n=d.length;
+  if(S.mp==null||n<S.mp){S.mp=n;return}
+  if(n>S.mp){S.mp=n;save();const x=d[n-1];confetti();toast('🏁 Yeni durak: '+x.lv+' · '+x.at+' kelime!')}
+}
+
 /* ---------- ses ---------- */
 let voices=[];
 if('speechSynthesis' in window){const lv=()=>{voices=speechSynthesis.getVoices();try{if(tab==='set'&&!ses&&document.activeElement.tagName!=='SELECT')render()}catch(e){}};lv();speechSynthesis.onvoiceschanged=lv}
@@ -429,13 +563,14 @@ function render(){
   $('#view').innerHTML=({home:vHome,words:vWords,stats:vStats,set:vSet,hard:vHard})[tab]();
   decoTiles();
   window.scrollTo(0,0);
+  if(tab==='home'){const m=$('#mapw');if(m)m.scrollLeft=+m.dataset.x-m.clientWidth/2;mapCheck()}
 }
 const THEME={ // her çalışmanın simgesi ve rengi: ana ekrandaki buton ile içindeki ekran aynı rengi kullanır
   'Yeni kelimeler':['🌱','#10b981'],'Tekrar':['🔁','#3b82f6'],'Akşam tekrarı':['🌙','#8b5cf6'],
   '2 dakikalık tur':['⚡','#f59e0b'],'Yanlışlarım':['❌','#ef4444'],'Zorlandıklarım':['🎯','#f97316'],'Zor kelimeler':['🎯','#ef4444'],'Yoğun çalışma':['💪','#ef4444'],'Karıştırdığın çiftler':['🔀','#ef4444'],
   'Dinleme':['🎧','#3b82f6'],'Yazma':['✍️','#10b981'],'Konuşma':['🎤','#ec4899'],'Cümle tamamlama':['🧩','#8b5cf6'],'Haftalık sınav':['📝','#0ea5e9'],'Önce hatırla':['🧠','#14b8a6'],
-  'Eşleştirme':['🧩','#f59e0b'],'Cümle kurma':['🧱','#f97316'],'Harf dizme':['🔤','#3b82f6'],'Hızlı tur':['⏱️','#10b981'],'Doğru mu yanlış mı':['✅','#14b8a6'],'Dikte':['📝','#8b5cf6'],'Hafıza kartları':['🃏','#a855f7'],'Resimden kelime':['🖼️','#ec4899'],'Eller serbest dinleme':['🎧','#0ea5e9']};
-const ACTN={match:'Eşleştirme',build:'Cümle kurma',spell:'Harf dizme',speed:'Hızlı tur',tf:'Doğru mu yanlış mı',dict:'Dikte',mem:'Hafıza kartları',pic:'Resimden kelime',hf:'Eller serbest dinleme'};
+  'Eşleştirme':['🧩','#f59e0b'],'Cümle kurma':['🧱','#f97316'],'Harf dizme':['🔤','#3b82f6'],'Hızlı tur':['⏱️','#10b981'],'Doğru mu yanlış mı':['✅','#14b8a6'],'Dikte':['📝','#8b5cf6'],'Hafıza kartları':['🃏','#a855f7'],'Resimden kelime':['🖼️','#ec4899'],'Mini okuma':['📖','#0ea5e9'],'Kalıp ifadeler':['🔗','#f43f5e'],'Eller serbest dinleme':['🎧','#0ea5e9']};
+const ACTN={match:'Eşleştirme',build:'Cümle kurma',spell:'Harf dizme',speed:'Hızlı tur',tf:'Doğru mu yanlış mı',dict:'Dikte',mem:'Hafıza kartları',pic:'Resimden kelime',read:'Mini okuma',coll:'Kalıp ifadeler',hf:'Eller serbest dinleme'};
 const hexA=(h,a)=>'rgba('+parseInt(h.slice(1,3),16)+','+parseInt(h.slice(3,5),16)+','+parseInt(h.slice(5,7),16)+','+a+')';
 function setHead(title){
   const th=THEME[title]||['📘','#6366f1'],el=$('#ses');
@@ -472,6 +607,7 @@ function vHome(){
   const lastEx=S.exams.length?S.exams[S.exams.length-1].d:0,exDue=c.total>=30&&t-lastEx>=7; // haftada bir sınav adımı
   return `
   <div class="hero"><div class="row"><div class="grow" style="position:relative;z-index:1"><div class="sm" style="opacity:.88">${dayStr(t,{weekday:'long',month:'long'})}</div><h1>${hi} 👋</h1><div class="streak">🔥 ${streak()} günlük seri</div></div><div class="ring" style="--p:${goal?Math.min(100,Math.round(100*nw/goal)):100}"><b>${nw}</b><span>/ ${goal} yeni</span></div></div></div>
+  ${bkDue()?`<div class="card" style="border:1.5px solid var(--pri)"><b>💾 Yedek zamanı</b><div class="mut sm" style="margin:4px 0 10px">${S.bk?'Son dosya yedeğin '+(t-S.bk)+' gün önce.':'Henüz hiç dosya yedeği almadın.'} ${c.total} kelimelik ilerlemen bu telefonda duruyor; tek dokunuşla kopyasını al.</div><div class="grid2"><button class="btn smb" onclick="${canShareF()?'shareBackup()':'exportData()'}">${canShareF()?'Drive / WhatsApp\'a gönder':'Yedeği indir'}</button><button class="btn smb sec" onclick="S.bkS=today()+2;save();render()">Sonra hatırlat</button></div></div>`:''}
   <div class="card">
     <b>Bugünkü plan</b>
     <div class="step"><div class="num ${revDone?'done':''}">${revDone?'✓':'1'}</div><div class="grow"><b>Tekrarlar</b><div class="mut sm">${due?due+' kelime tekrar bekliyor':c.total?'Bugünlük tekrar kalmadı':'Henüz tekrar yok'}</div></div>${due?'<button class="btn smb" onclick="startReview()">Başla</button>':''}</div>
@@ -482,6 +618,7 @@ function vHome(){
     ${exDue?`<div class="step"><div class="num" style="background:#0ea5e9">★</div><div class="grow"><b>Haftalık sınav zamanı</b><div class="mut sm">${lastEx?'Son sınavın üzerinden '+(t-lastEx)+' gün geçti':'İlk sınavına girebilirsin'}</div></div><button class="btn smb sec" onclick="startExam()">Başla</button></div>`:''}
   </div>
   ${cut?`<div class="card sm" style="background:var(--amb2);color:var(--amb)"><b>Akıllı hedef devrede.</b> Bugün ${S.goal.load} tekrar birikmişti; bu yüzden yeni kelime hedefin ${base} yerine ${goal}. Tekrar yükünün azaldığı gün hedef kendiliğinden ${base}'e döner. Kelimeleri kalıcı yapan yeni kelime değil, tekrardır.</div>`:(S.set.smart===false&&due>base*3?'<div class="card sm" style="background:var(--amb2);color:var(--amb)">Biriken tekrarın çok. Bugün yeni kelimeyi boş ver, önce tekrarları bitir.</div>':'')}
+  ${mapCard()}
   <h2>Kısa tekrarlar</h2>
   <div class="grid2">
     <button class="tile" style="grid-column:1/-1" ${nm?'':'disabled'} onclick="startMiss()"><b>❌ Yanlışlarım</b><span>${nm?nm+' kelime bekliyor · ilk denemede bilince çıkar':'Bekleyen yanlışın yok'}</span></button>
@@ -504,6 +641,8 @@ function vHome(){
     <button class="tile" ${c.total<6||!canSpeak?'disabled':''} onclick="startDict()"><b>📝 Dikte</b><span>Dinle ve yaz</span></button>
     <button class="tile" ${c.total<6?'disabled':''} onclick="startMem()"><b>🃏 Hafıza kartları</b><span>${S.best&&S.best.mem?'En iyin: '+S.best.mem+' hamle':'Kartları aç, eşini bul'}</span></button>
     <button class="tile" ${c.total<6?'disabled':''} onclick="startPic()"><b>🖼️ Resimden kelime</b><span>Resme bak, bul</span></button>
+    <button class="tile" ${c.total<6?'disabled':''} onclick="startRead()"><b>📖 Mini okuma</b><span>Kısa metin + 3 soru</span></button>
+    <button class="tile" ${c.total<6?'disabled':''} onclick="startColl()"><b>🔗 Kalıp ifadeler</b><span>Birlikte kullanılan kelimeler</span></button>
     <button class="tile" style="grid-column:1/-1" ${c.total<1||!canSpeak?'disabled':''} onclick="startHF()"><b>🎧 Eller serbest dinleme</b><span>Kelime, anlamı ve cümlesi sırayla okunur; ekrana bakman gerekmez</span></button>
   </div>
   ${c.total<6?'<div class="mut sm" style="margin-top:6px">Etkinlikler en az 6 kelime öğrenince açılır.</div>':''}
@@ -528,6 +667,8 @@ function showAuto(){
   <li><b>Doğru bilince listeden çıkar.</b> Yanlışlarım'daki kelime "Düzelt"te ilk denemede ya da günlük tekrarda doğru bilinince düşer. Zor kelime 5. basamağa (öğrendim) gelince listeden çıkar.</li>
   <li><b>Akşam tekrarı kendini hazırlar.</b> O gün öğrendiğin kelimeler ile o günkü yanlışların birlikte sorulur.</li>
   <li><b>Yeni kelime sayısı tekrar yüküne göre ayarlanır.</b> Gün başında bekleyen tekrarın çoksa o günün yeni kelime hedefi kendiliğinden düşer (ör. 20 → 15 → 10 → 5 → 0); tekrarlar eriyince eski hâline döner. Ayarlar'dan kapatılabilir.</li>
+  <li><b>İlerlemen kendiliğinden yedeklenir.</b> Her çalışmadan sonra telefonda ikinci bir kopya tutulur, son 7 günün durumu ayrı ayrı saklanır; kayıt boş gelirse bu kopyadan geri yüklenir. Ayrıca belirlediğin aralıkta dosya yedeği hatırlatılır.</li>
+  <li><b>Okurken baktığın kelime tekrara döner.</b> Mini okumada anlamına baktığın, daha önce öğrendiğin kelime o günün tekrarlarına eklenir. Yanlış yaptığın kalıp ifade bir sonraki turda yeniden sorulur.</li>
   <li><b>Günlük plan kendini günceller.</b> Bekleyen yanlışın varsa "Yanlışlarım", son sınavın üzerinden 7 gün geçtiyse "Haftalık sınav" adımı plana eklenir.</li>
   <li><b>Şıklar yakın kelimelerden gelir.</b> Yanlış şıklar aynı konudan, aynı türden ve yazımı benzeyen kelimelerden seçilir; henüz öğrenmediğin kelimeler de şık olabilir, yeni kelimelerde aynı anda tanıtılan kelimeler birbirinin şıkkı olur; eşleştirme ve hafıza kartlarında da birbirine yakın kelimeler bir araya gelir.</li>
   <li><b>Kelimeler sırayla döner.</b> Etkinlikler ve kısa tekrarlar en uzun süredir çıkmayan kelimeleri getirir; zayıf olanlar öne alınır.</li>
@@ -607,6 +748,7 @@ function wordCard(w,opt){
   <div class="wc-sec"><span class="lbl">Türkçesi</span><div class="mean">${esc(w.tr)}</div></div>
   ${w.ex?`<button class="wc-sec exs" ${canSpeak?`onclick="sayEx('${jq(w.id)}')"`:''}><span class="lbl">Örnek cümle${canSpeak?' · dinlemek için dokun':''}</span><p>${canSpeak?'🔊 ':''}${esc(w.ex)}</p><p>${esc(w.ext)}</p></button>`:''}
   ${w.mn?`<div class="wc-sec mns"><span class="lbl">💡 Hafıza ipucu</span><p>${esc(w.mn)}</p></div>`:''}
+  ${collsOf(w).length?`<div class="wc-sec"><span class="lbl">🔗 Birlikte kullanılır</span>${collsOf(w).map(c=>`<p style="margin:4px 0"><b>${esc(c[1])}</b> <span class="mut">— ${esc(c[3])}</span></p>`).join('')}</div>`:''}
   <details class="wc-note" ${note?'open':''}><summary>✏️ Kendi ipucunu yaz</summary><textarea class="note" rows="2" placeholder="Bu kelime sana neyi hatırlatıyor?" onchange="setNote('${jq(w.id)}',this.value)">${esc(note)}</textarea></details>`;
 }
 const notes=new Proxy({},{get:(_,k)=>(S.notes||{})[k],set:(_,k,v)=>{S.notes=S.notes||{};if(v)S.notes[k]=v;else delete S.notes[k];save();return true}}); // kalıcı: S.notes
@@ -698,9 +840,12 @@ function vSet(){
   <div class="card sm">${window.matchMedia('(display-mode: standalone)').matches?'✓ Uygulama olarak kurulu.':'Chrome menüsü (⋮) → <b>Ana ekrana ekle / Uygulamayı yükle</b>. Kurduktan sonra internet olmadan da çalışır.'}${deferred?'<button class="btn wide" style="margin-top:10px" onclick="doInstall()">Şimdi kur</button>':''}</div>
   <h2>Yedek</h2>
   <div class="card">
-    <p class="sm mut" style="margin-top:0">İlerlemen yalnızca bu telefonda saklanır. Telefon değiştirmeden ya da tarayıcı verilerini silmeden önce yedek al.</p>
-    <button class="btn sec wide" onclick="exportData()">Yedeği indir</button>
-    <label class="btn sec wide" style="margin-top:8px">Yedekten geri yükle<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0],this)"></label>
+    <p class="sm mut" style="margin-top:0">İlerlemen bu telefonda saklanır. Uygulama her çalışmadan sonra telefonda ikinci bir kopya tutar; telefon değişir ya da uygulama verisi silinirse seni yalnızca <b>dosya yedeği</b> kurtarır.</p>
+    <div class="field"><span>Yedek hatırlatması<div class="mut sm">${S.bk?'Son dosya yedeği: '+dayStr(S.bk)+(today()-S.bk?' ('+(today()-S.bk)+' gün önce)':' (bugün)'):'Henüz dosya yedeği alınmadı'}</div></span><select onchange="setOpt('bkEvery',+this.value);render()">${[[3,'3 günde bir'],[7,'Haftada bir'],[14,'2 haftada bir'],[30,'Ayda bir'],[0,'Kapalı']].map(([v,l])=>`<option value="${v}" ${v===bkEvery()?'selected':''}>${l}</option>`).join('')}</select></div>
+    ${canShareF()?'<button class="btn wide" style="margin-top:8px" onclick="shareBackup()">Yedeği gönder (Drive, WhatsApp, e-posta)</button>':''}
+    <button class="btn sec wide" style="margin-top:8px" onclick="exportData()">Yedeği indir</button>
+    <label class="btn sec wide" style="margin-top:8px">Yedekten geri yükle<input type="file" accept="application/json,.json,.txt,text/plain" hidden onchange="importData(this.files[0],this)"></label>
+    <button class="btn sec wide" style="margin-top:8px" onclick="showSnaps()">Otomatik yedekler (son 7 gün)</button>
     <button class="btn ghost wide" style="color:var(--no)" onclick="resetAll()">Tüm ilerlemeyi sıfırla</button>
   </div>
   <button class="btn ghost wide" onclick="showAuto()">⚙️ Sistem kendiliğinden neler yapıyor?</button>
@@ -727,7 +872,7 @@ async function enableNotif(){
   reg.showNotification('Kelime Defterim',{body:'Bildirimler açık. Günlük tekrarını unutma!',icon:'icon-192.png',badge:'icon-192.png',tag:'test'});
   render();
 }
-function exportData(){download('kelime-yedek-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(S),'application/json');toast('Yedek indirildi')}
+function exportData(){S.bk=today();save();download(bkName()+'.json',JSON.stringify(S),'application/json');toast('Yedek indirildi (İndirilenler klasörüne)');if(!ses&&!act)render()}
 function importData(f,inp){
   if(!f)return;const r=new FileReader();
   r.onload=()=>{
@@ -744,7 +889,8 @@ function importData(f,inp){
 }
 function resetAll(){
   if(!confirm('Tüm ilerlemen silinecek (kendi eklediğin kelimeler ve ayarların kalır). Bu geri alınamaz. Emin misin?')||!confirm('Son kez: gerçekten sıfırlansın mı?'))return;
-  const keep={set:S.set,custom:S.custom,m1:1};
+  const keep={set:S.set,custom:S.custom,m1:1,rst:1};
+  idbDel('cur').catch(()=>{}); // günlük otomatik yedekler kalır: yanlışlıkla sıfırlandıysa geri dönülebilir
   try{localStorage.setItem(KEY,JSON.stringify(keep))}catch(e){}
   S=load();syncCustom();save();render();
 }
@@ -1334,6 +1480,99 @@ function tapPic(btn){
   if(ok)a.to=setTimeout(()=>{if(act===a)actNext(nextPic)},1300);
 }
 
+/* Kalıp ifadeler: kelime kartında gösterim */
+let _ck=null;
+function collsOf(w){
+  if(!_ck){_ck={};(window.COLLS||[]).forEach(c=>{const k=lemma(c[5]);if(k)(_ck[k.id]=_ck[k.id]||[]).push(c)})}
+  return (_ck[w.id]||[]).slice(0,3);
+}
+/* 9. Mini okuma */
+const RWRE=/([A-Za-z]+(?:['’][A-Za-z]+)?)/;
+function readCov(i){
+  const r=READS[i];
+  if(!r._l){const st=new Set();r[2].split(RWRE).forEach((t,j)=>{if(j%2){const w=lemma(t);if(w)st.add(w.id)}});r._l=[...st]}
+  return r._l.length?r._l.filter(id=>S.cards[id]).length/r._l.length:0;
+}
+function startRead(){
+  const R=window.READS||[];if(!R.length){toast('Okuma parçaları yüklenemedi');return}
+  const li=curLv(),cand=R.map((r,i)=>i).filter(i=>LEVELS.indexOf(R[i][0])<=li);
+  const mn=Math.min(...cand.map(i=>S.rd[i]||0)); // en az okunanlar arasından, en çok kelimesini tanıdığın metin
+  const best=cand.filter(i=>(S.rd[i]||0)===mn).map(i=>[i,readCov(i)+Math.random()*.03]).sort((a,b)=>b[1]-a[1])[0][0];
+  openAct({k:'read',ri:best,i:0,ok:0,look:new Set(),tr:false});drawRead();
+}
+function rdHtml(r){
+  return r[2].split(RWRE).map((t,j)=>{
+    if(!(j%2))return esc(t);const w=lemma(t);if(!w)return esc(t);const c=S.cards[w.id];
+    return `<span class="rw ${c?(c.b>=LEARNED?'':'k2'):'k1'}" data-id="${esc(w.id)}" onclick="rdTap(this)">${esc(t)}</span>`}).join('');
+}
+function drawRead(){
+  const a=act,r=READS[a.ri];actBar(0,r[4].length+1,'Metin');
+  $('#sbody').innerHTML=`<div class="row"><div class="qlabel">${esc(r[0])} · ${esc(r[1])}</div><span class="mut sm">Tanıdığın kelime: %${Math.round(100*readCov(a.ri))}</span></div>
+  <div class="card rdtext">${rdHtml(r)}</div>
+  <div class="wc-btns" style="justify-content:flex-start">${canSpeak?`<button class="lbtn" onclick="speak(READS[act.ri][2])">${SPK}Dinle</button>`:''}<button class="lbtn sec" onclick="act.tr=!act.tr;$('#rdtr').classList.toggle('hidden',!act.tr)">🇹🇷 Türkçesi</button></div>
+  <div class="card sm hidden" id="rdtr">${esc(r[3])}</div>
+  <div class="mut sm" style="margin-top:12px">Bilmediğin kelimeye dokun, anlamı altta çıkar. <span class="rw k2">Altı çizili</span>: öğrenmekte olduğun · <span class="rw k1">noktalı</span>: henüz görmediğin kelime.</div>`;
+  $('#sfoot').innerHTML='<div id="rdw"></div><button class="btn wide" onclick="rdQ()">Sorulara geç</button>';
+}
+function rdTap(el){
+  const a=act,w=B[el.dataset.id];if(!a||a.k!=='read'||!w)return;a.look.add(w.id);
+  document.querySelectorAll('#sbody .rw.on').forEach(x=>x.classList.remove('on'));el.classList.add('on');
+  const e=$('#rdw');if(e)e.innerHTML=`<div class="card" style="margin:0 0 10px;padding:10px 14px;background:var(--ac2)"><b style="font-size:18px">${esc(w.head)}</b> <span class="mut sm">${esc(w.ok)}</span><div>${esc(w.tr)}</div></div>`;
+  say(w.id);
+}
+function rdQ(){
+  const a=act,r=READS[a.ri];if(canSpeak)speechSynthesis.cancel();
+  if(a.i>=r[4].length)return rdEnd();
+  const q=r[4][a.i];a.locked=false;actBar(a.i+1,r[4].length+1,'Soru '+(a.i+1)+'/'+r[4].length);
+  $('#sbody').innerHTML=`<div class="qlabel">Metne göre cevapla</div><div class="card rdtext rdmini">${rdHtml(r)}</div><div class="rdq">${esc(q[0])}</div><div class="mut sm">${esc(q[1])}</div>
+  <div class="opts">${shuffle([0,1,2]).map(k=>`<button class="opt" data-ok="${k===q[3]?1:0}" onclick="rdAns(this)">${esc(q[2][k])}</button>`).join('')}</div>`;
+  $('#sfoot').innerHTML='<div id="rdw"></div>';$('#sbody').scrollTop=0;
+}
+function rdAns(btn){
+  const a=act;if(!a||a.k!=='read'||a.locked)return;a.locked=true;
+  const q=READS[a.ri][4][a.i],ok=btn.dataset.ok==='1';if(ok)a.ok++;
+  logAdd('a');logAdd(ok?'ok':'no');a.combo=ok?(a.combo||0)+1:0;setCombo(a.combo);save();
+  document.querySelectorAll('#sbody .opt').forEach(b=>{if(b.dataset.ok==='1')b.classList.add('ok')});if(!ok)btn.classList.add('no');
+  $('#sfoot').innerHTML=fbHtml(ok,q[2][q[3]],q[1])+'<button class="btn wide" onclick="act.i++;rdQ()">Devam</button>';
+}
+function rdEnd(){
+  const a=act,r=READS[a.ri],n=r[4].length;S.rd[a.ri]=(S.rd[a.ri]||0)+1;
+  const looked=[...a.look].map(id=>B[id]).filter(Boolean);let moved=0;
+  looked.forEach(w=>{const c=S.cards[w.id];if(c&&c.t!==today()&&c.d>today()){c.d=today();moved++}}); // anlamına bakılan öğrenilmiş kelime bugün tekrar sorulur
+  actDone('Okuma tamam',a.ok===n?'🎉':'💪',[[a.ok+' / '+n,'Doğru cevap'],[looked.length,'Baktığın kelime']],moved?'Anlamına baktığın '+moved+' kelime bugünkü tekrarlara eklendi.':'','startRead');
+  $('#sfoot').innerHTML=$('#sfoot').innerHTML.replace('Tekrar oyna','Yeni metin');
+  if(looked.length)$('#sbody').insertAdjacentHTML('beforeend',`<div class="card"><b>Baktığın kelimeler</b>${looked.map(w=>`<div class="wrow"><div class="grow"><b>${esc(w.head)}</b> <span class="mut sm">${esc(w.ok)}</span><div class="mut sm">${esc(w.tr)}</div></div></div>`).join('')}</div>`);
+}
+
+/* 10. Kalıp ifadeler */
+function startColl(){
+  const C=window.COLLS||[];if(!C.length){toast('Kalıp ifadeler yüklenemedi');return}
+  const li=curLv();
+  const sc=i=>{const c=C[i],st=S.co[i]||{},kw=lemma(c[5]),bw=lemma(c[2]);
+    const known=(kw&&S.cards[kw.id]?2:0)+(bw&&S.cards[bw.id]?1:0);
+    // önce geçen sefer yanlış yapılanlar, sonra en az görülenler; aynı sıradakilerde kelimesini bildiğin kalıp öne gelir
+    return (st.w?100:0)-(st.n||0)*10+known*3-Math.max(0,LEVELS.indexOf(c[0])-li)*50+Math.random()*2};
+  const ids=C.map((c,i)=>[i,sc(i)]).sort((a,b)=>b[1]-a[1]).slice(0,10).map(x=>x[0]);
+  openAct({k:'coll',ids:shuffle(ids),i:0,ok:0});nextColl();
+}
+function nextColl(){
+  const a=act;if(a.i>=a.ids.length)return actDone('Kalıplar tamam',a.ok>=a.ids.length*.8?'🎉':'💪',[[a.ok+' / '+a.ids.length,'Doğru']],a.ok<a.ids.length?'Yanlış yaptığın kalıplar bir sonraki turda yeniden sorulur.':'','startColl');
+  const c=COLLS[a.ids[a.i]];a.locked=false;actBar(a.i,a.ids.length);
+  const ph=esc(c[1]).replace(new RegExp('(^|[^A-Za-z])'+reEsc(esc(c[2]))+'(?![A-Za-z])'),'$1<span class="blank">_____</span>');
+  $('#sbody').innerHTML=`<div class="qlabel">Boşluğa hangi kelime gelir?</div><div class="card ctr" style="margin-top:18px;padding:24px 14px"><div class="mean" style="margin:0 0 12px">${esc(c[3])}</div><div class="word" style="margin:0;font-size:26px" id="cph">${ph}</div></div>
+  <div class="opts">${shuffle([c[2],...c[4]]).map(o=>`<button class="opt" data-ok="${o===c[2]?1:0}" onclick="tapColl(this)">${esc(o)}</button>`).join('')}</div>`;
+  $('#sfoot').innerHTML='';
+}
+function tapColl(btn){
+  const a=act;if(!a||a.k!=='coll'||a.locked)return;a.locked=true;
+  const i=a.ids[a.i],c=COLLS[i],ok=btn.dataset.ok==='1',st=S.co[i]=S.co[i]||{n:0};
+  st.n=(st.n||0)+1;if(ok){a.ok++;delete st.w}else st.w=1;
+  logAdd('a');logAdd(ok?'ok':'no');a.combo=ok?(a.combo||0)+1:0;setCombo(a.combo);save();
+  document.querySelectorAll('#sbody .opt').forEach(b=>{if(b.dataset.ok==='1')b.classList.add('ok')});if(!ok)btn.classList.add('no');
+  const e=$('#cph');if(e)e.textContent=c[1];speak(c[1]);
+  $('#sfoot').innerHTML=fbHtml(ok,c[1],c[3])+(c[6]?`<div class="ex" style="margin:0 0 10px"><p style="margin:0">${esc(c[6])}</p><p class="mut" style="margin:4px 0 0">${esc(c[7])}</p></div>`:'')+'<button class="btn wide" onclick="actNext(nextColl)">Devam</button>';
+}
+
 /* 7. Eller serbest dinleme */
 function startHF(){
   const ids=pickIds(30);
@@ -1378,7 +1617,7 @@ window.addEventListener('storage',e=>{if(e.key===KEY&&!ses&&!act){refreshIfStale
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!ses&&!act){refreshIfStale();render()}});
-save();render();
+save();render();bkInit();
 </script>
 </body>
 </html>

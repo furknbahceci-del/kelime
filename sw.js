@@ -1,6 +1,6 @@
 // Kelime Defterim — çevrimdışı önbellek + günlük hatırlatma
-const CACHE = 'kelime-v28';
-const FILES = ['./', 'index.html', 'words.js', 'icons.js', 'cats.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'kelime-v29';
+const FILES = ['./', 'index.html', 'words.js', 'icons.js', 'cats.js', 'reads.js', 'colls.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -12,7 +12,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  const net = fetch(e.request).then(r => {
+  // 'no-cache': tarayıcının eski kopyasını kullanma, sunucuya sor (değişmediyse yeniden indirilmez)
+  const net = fetch(e.request.mode === 'navigate' ? e.request.url : e.request, { cache: 'no-cache' }).then(r => {
     if (r.ok) { const cp = r.clone(); caches.open(CACHE).then(c => c.put(e.request, cp)); }
     return r;
   });
