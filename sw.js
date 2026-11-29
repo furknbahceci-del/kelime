@@ -1,5 +1,5 @@
 // Kelime Defterim — çevrimdışı önbellek + günlük hatırlatma
-const CACHE = 'kelime-v24';
+const CACHE = 'kelime-v26';
 const FILES = ['./', 'index.html', 'words.js', 'icons.js', 'cats.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
