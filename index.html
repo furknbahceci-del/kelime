@@ -249,6 +249,7 @@ nav{z-index:5;isolation:isolate}
 </div>
 <div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
 <script src="icons.js"></script>
+<script src="cats.js"></script>
 <script src="words.js"></script>
 <script>
 'use strict';
@@ -275,7 +276,7 @@ const W=[];const B={};
     const part=raw.filter(r=>r[0]===lv).map(r=>{
       const m=r[1].match(/^(.*?)\s*\((.*)\)$/);
       const head=(m?m[1]:r[1]).replace('™','');
-      return{id:lv+':'+r[1],lv,w:r[1],head,hint:m?m[2]:'',pos:r[2],tr:r[3],ok:r[4],ex:r[5],ext:r[6],mn:r[7]||'',ic:(window.ICONS||{})[lv+':'+r[1]]||''};
+      return{id:lv+':'+r[1],lv,w:r[1],head,hint:m?m[2]:'',pos:r[2],tr:r[3],ok:r[4],ex:r[5],ext:r[6],mn:r[7]||'',ic:(window.ICONS||{})[lv+':'+r[1]]||'',cat:(window.CATS||{})[lv+':'+r[1]]||''};
     });
     const r=rng(1000+li);
     for(let i=part.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[part[i],part[j]]=[part[j],part[i]]}
@@ -829,14 +830,28 @@ function startSpeak(){startSession({mode:'free',queue:weakPool(10).map(id=>q('sp
 function startCloze(){startSession({mode:'quick',queue:weakPool(10,(c,id)=>clozeM(B[id])).map(id=>q('cloze',id)),title:'Cümle tamamlama'})}
 function startWrite(){startSession({mode:'quick',queue:weakPool(10).map(id=>q('type',id)),title:'Yazma'})}
 
-function distract(w){
-  const tm=new Set(w.tr.split(/,\s*/)),mp=w.pos.split(/[,\/]/)[0].trim();
+function lev(a,b){ // iki kelime arasındaki yazım farkı (harf sayısı)
+  const m=a.length,n=b.length;if(!m)return n;if(!n)return m;
+  let p=Array.from({length:n+1},(_,k)=>k);
+  for(let x=1;x<=m;x++){const c=[x];for(let y=1;y<=n;y++)c[y]=Math.min(p[y]+1,c[y-1]+1,p[y-1]+(a[x-1]===b[y-1]?0:1));p=c}
+  return p[n];
+}
+function distract(w){ // yanlış şıklar: doğru cevapla karışabilecek, yakın kelimeler
+  const tm=new Set(w.tr.split(/,\s*/)),mp=w.pos.split(/[,\/]/)[0].trim(),a=w.head.toLowerCase(),li=LEVELS.indexOf(w.lv);
   const pool=W.filter(x=>x.id!==w.id&&x.head!==w.head&&!x.tr.split(/,\s*/).some(m=>tm.has(m)));
-  let a=pool.filter(x=>x.lv===w.lv&&x.pos.split(/[,\/]/)[0].trim()===mp);
-  const seenA=a.filter(x=>S.cards[x.id]);if(seenA.length>=6)a=seenA;
-  if(a.length<3)a=pool;
+  const scored=pool.map(x=>{
+    let sc=Math.random()*2.5;                                      // her seferinde aynı üçlü gelmesin
+    if(w.cat&&x.cat===w.cat)sc+=6;                                 // aynı konu / aynı tür kelime (when -> where, what, why)
+    if(x.pos.split(/[,\/]/)[0].trim()===mp)sc+=3;                  // aynı kelime türü
+    const b=x.head.toLowerCase();
+    if(Math.abs(a.length-b.length)<=2){const d=lev(a,b);sc+=d<=1?4:d===2?3:d===3&&a.length>=6?1:0} // yazımı benzeyen (then, when, went)
+    if(a.length>=3&&b.startsWith(a.slice(0,3)))sc+=1;
+    const xi=LEVELS.indexOf(x.lv);sc+=x.lv===w.lv?2:Math.abs(xi-li)===1?1:0;  // yakın seviye
+    if(S.cards[x.id])sc+=2.5;                                      // öğrendiğin kelimeler öncelikli
+    return[x,sc];
+  }).sort((p,q)=>q[1]-p[1]).map(p=>p[0]);
   const out=[],heads=new Set(),trs=new Set();
-  for(const x of [...cfs(w),...shuffle(a)]){if(heads.has(x.head)||trs.has(x.tr))continue;heads.add(x.head);trs.add(x.tr);out.push(x);if(out.length===3)break}
+  for(const x of [...cfs(w),...scored]){if(heads.has(x.head)||trs.has(x.tr))continue;heads.add(x.head);trs.add(x.tr);out.push(x);if(out.length===3)break}
   return out;
 }
 function renderItem(){
@@ -1237,7 +1252,7 @@ function nextPic(){
   // çeldiriciler: resmi farklı olan kelimeler (aynı resmi paylaşan bike/bicycle gibi kelimeler birlikte çıkmaz)
   const pool=W.filter(x=>x.ic&&x.ic!==w.ic&&x.head!==w.head),lp=pool.filter(x=>S.cards[x.id]);
   const ds=[],seen=new Set([w.head]);
-  for(const x of shuffle(lp.length>=8?lp:pool)){if(seen.has(x.head))continue;seen.add(x.head);ds.push(x);if(ds.length===3)break}
+  for(const x of shuffle(lp.length>=8?lp:pool).sort((p,q)=>(q.cat===w.cat)-(p.cat===w.cat))){if(seen.has(x.head))continue;seen.add(x.head);ds.push(x);if(ds.length===3)break}
   $('#sbody').innerHTML=`<div class="qlabel">Bu resim hangi kelime?</div><div class="rc-q"><div class="bigpic">${w.ic}</div></div>
   <div class="opts">${shuffle([w,...ds]).map(o=>`<button class="opt" data-ok="${o.id===w.id?1:0}" data-id="${esc(o.id)}" onclick="tapPic(this)">${esc(o.head)}</button>`).join('')}</div>`;
   $('#sfoot').innerHTML='';
