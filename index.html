@@ -528,7 +528,7 @@ function showAuto(){
   <li><b>Doğru bilince listeden çıkar.</b> Yanlışlarım'daki kelime "Düzelt"te ilk denemede ya da günlük tekrarda doğru bilinince düşer. Zor kelime 5. basamağa (öğrendim) gelince listeden çıkar.</li>
   <li><b>Akşam tekrarı kendini hazırlar.</b> O gün öğrendiğin kelimeler ile o günkü yanlışların birlikte sorulur.</li>
   <li><b>Günlük plan kendini günceller.</b> Bekleyen yanlışın varsa "Yanlışlarım", son sınavın üzerinden 7 gün geçtiyse "Haftalık sınav" adımı plana eklenir.</li>
-  <li><b>Şıklar yakın kelimelerden gelir.</b> Yanlış şıklar aynı konudan, aynı türden ve yazımı benzeyen kelimelerden seçilir; eşleştirme ve hafıza kartlarında da birbirine yakın kelimeler bir araya gelir.</li>
+  <li><b>Şıklar yakın kelimelerden gelir.</b> Yanlış şıklar aynı konudan, aynı türden ve yazımı benzeyen kelimelerden seçilir; henüz öğrenmediğin kelimeler de şık olabilir, yeni kelimelerde aynı anda tanıtılan kelimeler birbirinin şıkkı olur; eşleştirme ve hafıza kartlarında da birbirine yakın kelimeler bir araya gelir.</li>
   <li><b>Kelimeler sırayla döner.</b> Etkinlikler ve kısa tekrarlar en uzun süredir çıkmayan kelimeleri getirir; zayıf olanlar öne alınır.</li>
   <li><b>Tekrar günü kendiliğinden ayarlanır.</b> Doğru bildikçe aralık 1, 2, 4, 8, 16, 35, 75, 150 güne çıkar; yanlışta kısalır. Bir kelime günde en fazla bir kez ilerler ya da geriler; günlük tekrarda unutursan basamağı yarıya iner, başka yerde yanlış yaparsan bir basamak iner.</li>
   </ol>
@@ -765,19 +765,32 @@ function quitSession(){
   endSession();
 }
 function endSession(){clearTimeout(autoT);stopRec();if(canSpeak)speechSynthesis.cancel();ses=null;$('#ses').classList.add('hidden');save();render()}
+function nextNewRelated(n){ // sıradaki kelimeyi al, yanına aynı konudan ve aynı seviyeden 2 yeni kelime ekle: yakın kelimeler birlikte öğrenilir
+  const out=[],used=new Set();
+  const fresh=W.filter(w=>!S.cards[w.id]);
+  for(const seed of fresh){
+    if(out.length>=n)break;
+    if(used.has(seed.id))continue;
+    used.add(seed.id);out.push(seed);
+    if(!seed.cat)continue;
+    let k=0;for(const x of fresh){if(out.length>=n||k>=2)break;if(!used.has(x.id)&&x.lv===seed.lv&&x.cat===seed.cat&&!mOverlap(seed,x)){used.add(x.id);out.push(x);k++}}
+  }
+  return out;
+}
 function startNew(){
   if(S.tn.day!==today())S.tn={day:today(),ids:[]};
   let left=S.set.daily-S.tn.ids.length;
   if(left<=0)left=10;
-  const ws=nextNew(left);const queue=[];
+  const ws=nextNewRelated(left);const queue=[];
   // bugün başlanıp yarıda bırakılan kelimeler: kalan adımları önce tamamlat
   const half=S.tn.ids.filter(id=>B[id]&&S.cards[id]&&S.cards[id].s<3);
   shuffle(half).forEach(id=>queue.push(q('mc_tr_en',id)));shuffle(half).forEach(id=>queue.push(q('type',id)));
   for(let g=0;g<ws.length;g+=5){
     const grp=ws.slice(g,g+5);
     grp.forEach(w=>queue.push(q('intro',w.id)));
-    shuffle(grp).forEach(w=>queue.push(q('mc_en_tr',w.id)));
-    shuffle(grp).forEach(w=>queue.push(q('mc_tr_en',w.id)));
+    const mates=grp.map(x=>x.id); // aynı anda tanıtılan kelimeler: birbirlerinin şıkkı olur, 'az önce gördüğümü seçeyim' işe yaramaz
+    shuffle(grp).forEach(w=>queue.push({type:'mc_en_tr',id:w.id,mates}));
+    shuffle(grp).forEach(w=>queue.push({type:'mc_tr_en',id:w.id,mates}));
   }
   shuffle(ws).forEach(w=>queue.push(q('type',w.id)));
   startSession({mode:'learn',queue,title:'Yeni kelimeler'});
@@ -846,7 +859,7 @@ function lev(a,b){ // iki kelime arasındaki yazım farkı (harf sayısı)
   for(let x=1;x<=m;x++){c[0]=x;const ca=a.charCodeAt(x-1);for(let y=1;y<=n;y++){const v=p[y-1]+(ca===b.charCodeAt(y-1)?0:1),u=p[y]+1,l=c[y-1]+1;c[y]=v<u?(v<l?v:l):(u<l?u:l)}const t=p;p=c;c=t}
   return p[n];
 }
-function distract(w){ // yanlış şıklar: doğru cevapla karışabilecek, yakın kelimeler
+function distract(w,mates){ // yanlış şıklar: doğru cevapla karışabilecek, yakın kelimeler (bilinen ya da bilinmeyen)
   const mp=w.pos.split(/[,\/]/)[0].trim(),a=w.head.toLowerCase(),li=LEVELS.indexOf(w.lv);
   const pool=W.filter(x=>x.id!==w.id&&x.head.toLowerCase()!==a&&!mOverlap(w,x)); // doğru cevapla aynı anlama gelen kelime şık olmaz
   const scored=pool.map(x=>{
@@ -857,11 +870,13 @@ function distract(w){ // yanlış şıklar: doğru cevapla karışabilecek, yak�
     if(Math.abs(a.length-b.length)<=2){const d=lev(a,b);sc+=d<=1?4:d===2?3:d===3&&a.length>=6?1:0} // yazımı benzeyen (then, when, went)
     if(a.length>=3&&b.startsWith(a.slice(0,3)))sc+=1;
     const xi=LEVELS.indexOf(x.lv);sc+=x.lv===w.lv?2:Math.abs(xi-li)===1?1:0;  // yakın seviye
-    if(S.cards[x.id])sc+=2.5;                                      // öğrendiğin kelimeler öncelikli
+    const ta=mtok(w)[0],tb=mtok(x)[0];                             // Türkçesi benzeyen (kapı / kap, yaz / yaş)
+    if(ta&&tb&&Math.abs(ta[0].length-tb[0].length)<=2){const d=lev(ta[0],tb[0]);sc+=d<=1?3:d===2?2:0}
     return[x,sc];
   }).sort((p,q)=>q[1]-p[1]).map(p=>p[0]);
   const out=[],heads=new Set(),trs=new Set();
-  for(const x of [...cfs(w),...scored]){const h=x.head.toLowerCase();if(heads.has(h)||out.some(o=>mOverlap(o,x)))continue;heads.add(h);out.push(x);if(out.length===3)break} // iki şık da birbirinden ayırt edilebilmeli
+  const mate=shuffle((mates||[]).map(id=>B[id]).filter(x=>x&&x.id!==w.id&&x.head.toLowerCase()!==a&&!mOverlap(w,x))).sort((p,q)=>(q.cat===w.cat)-(p.cat===w.cat)).slice(0,2); // yeni kelimelerde: aynı grupta tanıtılan bir kelime
+  for(const x of [...cfs(w).slice(0,1),...mate,...scored]){const h=x.head.toLowerCase();if(heads.has(h)||out.some(o=>mOverlap(o,x)))continue;heads.add(h);out.push(x);if(out.length===3)break} // iki şık da birbirinden ayırt edilebilmeli
   return out;
 }
 function renderItem(){
@@ -882,7 +897,7 @@ function renderItem(){
     foot.innerHTML='<button class="btn wide" onclick="next()">Anladım, devam</button>';
     say(w.id);return;
   }
-  const opts=()=>shuffle([w,...distract(w)]);
+  const opts=()=>shuffle([w,...distract(w,it.mates)]);
   if(it.type==='mc_en_tr'){
     body.innerHTML=`<div class="qlabel">Türkçesi hangisi?</div><div class="word">${esc(w.head)}</div><div class="row"><div class="okn grow">${esc(w.ok)}</div>${canSpeak?`<button class="spk" onclick="say('${jq(w.id)}')">${SPK}</button>`:''}</div><div class="mut sm">${esc(trPos(w.pos))}${w.hint?' · '+esc(w.hint):''}</div>
     <div class="opts">${opts().map(o=>`<button class="opt" data-ok="${o.id===w.id?1:0}" data-id="${esc(o.id)}" onclick="pick(this)">${esc(o.tr)}</button>`).join('')}</div>`;
@@ -980,7 +995,7 @@ function answer(ok){
   if(!it.re){logAdd(ok?'ok':'no');ok?ses.ok++:ses.no++}
   ses.combo=ok?(ses.combo||0)+1:0;setCombo(ses.combo);
   stopRec();const bl=$('#blank');if(bl)bl.textContent=bl.dataset.t;
-  if(!ok){ses.missed.add(w.id);if(!it.noRe&&ses.mode!=='exam')ses.queue.splice(Math.min(ses.queue.length,ses.i+4),0,{type:it.type,id:it.id,re:true})}
+  if(!ok){ses.missed.add(w.id);if(!it.noRe&&ses.mode!=='exam')ses.queue.splice(Math.min(ses.queue.length,ses.i+4),0,{type:it.type,id:it.id,re:true,mates:it.mates})}
   save();
   if(it.type==='recall'){next();return}
   const tin=$('#tin');if(tin){tin.disabled=true;tin.style.borderColor=ok?'var(--ok)':'var(--no)'}
@@ -1284,7 +1299,7 @@ function nextPic(){
   const w=B[a.ids[a.i]];a.locked=false;actBar(a.i,a.ids.length);
   // çeldiriciler: resmi farklı olan kelimeler (aynı resmi paylaşan bike/bicycle gibi kelimeler birlikte çıkmaz)
   const pool=W.filter(x=>x.ic&&x.ic!==w.ic&&x.head!==w.head);
-  const rank=x=>(x.cat===w.cat?4:0)+(S.cards[x.id]?2:0)+(x.lv===w.lv?1:0)+Math.random()*1.5;
+  const rank=x=>(x.cat===w.cat?4:0)+(x.lv===w.lv?1:0)+Math.random()*1.5;
   const ds=[],seen=new Set([w.head]),ics=new Set([w.ic]);
   for(const x of pool.map(x=>[x,rank(x)]).sort((p,q)=>q[1]-p[1]).map(p=>p[0])){if(seen.has(x.head)||ics.has(x.ic))continue;ics.add(x.ic);seen.add(x.head);ds.push(x);if(ds.length===3)break}
   $('#sbody').innerHTML=`<div class="qlabel">Bu resim hangi kelime?</div><div class="rc-q"><div class="bigpic">${w.ic}</div></div>
