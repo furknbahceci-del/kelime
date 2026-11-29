@@ -464,24 +464,24 @@ function confetti(){
 /* ---------- Bugün ---------- */
 function vHome(){
   if(!W.length)return'<div class="card">Kelime verisi yüklenemedi (words.js).</div>';
-  const t=today(),due=dueCards().length,c=counts(),nw=S.tn.ids.length,goal=S.set.daily,left=Math.max(0,goal-nw),remain=W.length-Object.keys(S.cards).filter(id=>B[id]).length;
+  const t=today(),due=dueCards().length,c=counts(),nw=S.tn.ids.length,goal=dayGoal(),base=S.set.daily,cut=goal<base,left=Math.max(0,goal-nw),remain=W.length-Object.keys(S.cards).filter(id=>B[id]).length;
   const l=S.log[t]||{n:0,r:0};
   const h=new Date().getHours(),hi=h<12?'Günaydın':h<18?'İyi günler':'İyi akşamlar';
   const revDone=due===0&&c.total>0,newDone=left===0||remain===0;
   const nxt=nextNew(1)[0],nm=missIds().length,ev=eveningIds().length,mt=ev-S.tn.ids.filter(id=>B[id]&&S.cards[id]).length;
   const lastEx=S.exams.length?S.exams[S.exams.length-1].d:0,exDue=c.total>=30&&t-lastEx>=7; // haftada bir sınav adımı
   return `
-  <div class="hero"><div class="row"><div class="grow" style="position:relative;z-index:1"><div class="sm" style="opacity:.88">${dayStr(t,{weekday:'long',month:'long'})}</div><h1>${hi} 👋</h1><div class="streak">🔥 ${streak()} günlük seri</div></div><div class="ring" style="--p:${Math.min(100,Math.round(100*nw/goal))}"><b>${nw}</b><span>/ ${goal} yeni</span></div></div></div>
+  <div class="hero"><div class="row"><div class="grow" style="position:relative;z-index:1"><div class="sm" style="opacity:.88">${dayStr(t,{weekday:'long',month:'long'})}</div><h1>${hi} 👋</h1><div class="streak">🔥 ${streak()} günlük seri</div></div><div class="ring" style="--p:${goal?Math.min(100,Math.round(100*nw/goal)):100}"><b>${nw}</b><span>/ ${goal} yeni</span></div></div></div>
   <div class="card">
     <b>Bugünkü plan</b>
     <div class="step"><div class="num ${revDone?'done':''}">${revDone?'✓':'1'}</div><div class="grow"><b>Tekrarlar</b><div class="mut sm">${due?due+' kelime tekrar bekliyor':c.total?'Bugünlük tekrar kalmadı':'Henüz tekrar yok'}</div></div>${due?'<button class="btn smb" onclick="startReview()">Başla</button>':''}</div>
-    <div class="step"><div class="num ${newDone?'done':''}">${newDone?'✓':'2'}</div><div class="grow"><b>Yeni kelimeler</b><div class="mut sm">${remain===0?'Tüm kelimeleri gördün 🎉':`${nw} / ${goal} öğrenildi${nxt?' · '+(nxt.lv==='ME'?'kendi kelimelerin':'seviye '+nxt.lv):''}`}</div></div>${remain?`<button class="btn smb ${left?'':'sec'}" onclick="startNew()">${left?(nw?'Devam':'Başla'):'+10'}</button>`:''}</div>
+    <div class="step"><div class="num ${newDone?'done':''}">${newDone?'✓':'2'}</div><div class="grow"><b>Yeni kelimeler</b><div class="mut sm">${remain===0?'Tüm kelimeleri gördün 🎉':goal?`${nw} / ${goal} öğrenildi${nxt?' · '+(nxt.lv==='ME'?'kendi kelimelerin':'seviye '+nxt.lv):''}`:`Bugün yeni kelime yok · önce tekrarlar`}${cut&&remain?`<div class="sm" style="color:var(--amb);margin-top:2px">Tekrar yükün yüksek (${S.goal.load}): hedef ${base} → ${goal}</div>`:''}</div></div>${remain?`<button class="btn smb ${left?'':'sec'}" onclick="startNew()">${left?(nw?'Devam':'Başla'):(cut?'+5':'+10')}</button>`:''}</div>
     <div class="step"><div class="num">3</div><div class="grow"><b>Akşam tekrarı</b><div class="mut sm">${ev?(nw?'Bugünkü '+nw+' yeni kelime'+(mt?' ve '+mt+' yanlışın':''):'Bugünkü '+mt+' yanlışın')+' · uyumadan önce':'Önce bugünün kelimelerini öğren'}</div></div>${ev?'<button class="btn smb sec" onclick="startEvening()">Başla</button>':''}</div>
     ${c.hard?`<div class="step"><div class="num ${S.hd===t?'done':''}">${S.hd===t?'✓':'4'}</div><div class="grow"><b>Zor kelimeler (5 dk)</b><div class="mut sm">${S.hd===t?'Bugünkü yoğun çalışma yapıldı':c.hard+' kelimede zorlanıyorsun'}</div></div><button class="btn smb sec" onclick="startIntense()">${S.hd===t?'Tekrar':'Başla'}</button></div>`:''}
     ${nm?`<div class="step"><div class="num" style="background:#ef4444">!</div><div class="grow"><b>Yanlışlarım</b><div class="mut sm">${nm} kelime düzeltilmeyi bekliyor</div></div><button class="btn smb sec" onclick="startMiss()">Düzelt</button></div>`:''}
     ${exDue?`<div class="step"><div class="num" style="background:#0ea5e9">★</div><div class="grow"><b>Haftalık sınav zamanı</b><div class="mut sm">${lastEx?'Son sınavın üzerinden '+(t-lastEx)+' gün geçti':'İlk sınavına girebilirsin'}</div></div><button class="btn smb sec" onclick="startExam()">Başla</button></div>`:''}
   </div>
-  ${due>goal*3?'<div class="card sm" style="background:var(--amb2);color:var(--amb)">Biriken tekrarın çok. Bugün yeni kelimeyi boş ver, önce tekrarları bitir — unutmamanın yolu bu.</div>':''}
+  ${cut?`<div class="card sm" style="background:var(--amb2);color:var(--amb)"><b>Akıllı hedef devrede.</b> Bugün ${S.goal.load} tekrar birikmişti; bu yüzden yeni kelime hedefin ${base} yerine ${goal}. Tekrar yükünün azaldığı gün hedef kendiliğinden ${base}'e döner. Kelimeleri kalıcı yapan yeni kelime değil, tekrardır.</div>`:(S.set.smart===false&&due>base*3?'<div class="card sm" style="background:var(--amb2);color:var(--amb)">Biriken tekrarın çok. Bugün yeni kelimeyi boş ver, önce tekrarları bitir.</div>':'')}
   <h2>Kısa tekrarlar</h2>
   <div class="grid2">
     <button class="tile" style="grid-column:1/-1" ${nm?'':'disabled'} onclick="startMiss()"><b>❌ Yanlışlarım</b><span>${nm?nm+' kelime bekliyor · ilk denemede bilince çıkar':'Bekleyen yanlışın yok'}</span></button>
@@ -527,6 +527,7 @@ function showAuto(){
   <li><b>İki kelimeyi karıştırırsan → kaydedilir.</b> Yanlış seçtiğin kelime, sonraki sorularda doğrusunun yanında şık olarak çıkar. Aynı ikiliyi 2 kez karıştırınca "Karıştırdığın çiftler"e girer.</li>
   <li><b>Doğru bilince listeden çıkar.</b> Yanlışlarım'daki kelime "Düzelt"te ilk denemede ya da günlük tekrarda doğru bilinince düşer. Zor kelime 5. basamağa (öğrendim) gelince listeden çıkar.</li>
   <li><b>Akşam tekrarı kendini hazırlar.</b> O gün öğrendiğin kelimeler ile o günkü yanlışların birlikte sorulur.</li>
+  <li><b>Yeni kelime sayısı tekrar yüküne göre ayarlanır.</b> Gün başında bekleyen tekrarın çoksa o günün yeni kelime hedefi kendiliğinden düşer (ör. 20 → 15 → 10 → 5 → 0); tekrarlar eriyince eski hâline döner. Ayarlar'dan kapatılabilir.</li>
   <li><b>Günlük plan kendini günceller.</b> Bekleyen yanlışın varsa "Yanlışlarım", son sınavın üzerinden 7 gün geçtiyse "Haftalık sınav" adımı plana eklenir.</li>
   <li><b>Şıklar yakın kelimelerden gelir.</b> Yanlış şıklar aynı konudan, aynı türden ve yazımı benzeyen kelimelerden seçilir; henüz öğrenmediğin kelimeler de şık olabilir, yeni kelimelerde aynı anda tanıtılan kelimeler birbirinin şıkkı olur; eşleştirme ve hafıza kartlarında da birbirine yakın kelimeler bir araya gelir.</li>
   <li><b>Kelimeler sırayla döner.</b> Etkinlikler ve kısa tekrarlar en uzun süredir çıkmayan kelimeleri getirir; zayıf olanlar öne alınır.</li>
@@ -675,7 +676,8 @@ function vSet(){
   const np=('Notification' in window)?Notification.permission:'yok';
   return `<h1>Ayarlar</h1>
   <div class="card">
-    <div class="field"><span>Günlük yeni kelime</span><select onchange="setOpt('daily',+this.value)">${[5,10,15,20,25,30].map(n=>`<option ${n===s.daily?'selected':''}>${n}</option>`).join('')}</select></div>
+    <div class="field"><span>Akıllı hedef<div class="mut sm">Tekrar birikince yeni kelimeyi azaltır</div></span><select onchange="setOpt('smart',this.value==='1');delete S.goal;save();render()"><option value="1" ${s.smart!==false?'selected':''}>Açık</option><option value="0" ${s.smart===false?'selected':''}>Kapalı</option></select></div>
+    <div class="field"><span>Günlük yeni kelime</span><select onchange="setOpt('daily',+this.value);delete S.goal;save()">${[5,10,15,20,25,30].map(n=>`<option ${n===s.daily?'selected':''}>${n}</option>`).join('')}</select></div>
     <div class="field"><span>Aksan</span><select onchange="setOpt('accent',this.value)"><option value="en-US" ${s.accent==='en-US'?'selected':''}>Amerikan</option><option value="en-GB" ${s.accent==='en-GB'?'selected':''}>İngiliz</option></select></div>
     <div class="field"><span>Ses</span><select style="max-width:62%" onchange="setVoice(this.value)"><option value="">Otomatik (aksana göre)</option><option value="*" ${s.voice==='*'?'selected':''}>Karışık (her seferinde değişir)</option>${enVoices().map(v=>`<option value="${esc(v.name)}" ${s.voice===v.name?'selected':''}>${esc(voiceLabel(v))}</option>`).join('')}</select></div>
     <div class="field"><span>Ses tonu</span><select onchange="setOpt('pitch',+this.value);speak('Hello! This is my voice.')">${[[0.6,'Kalın'],[0.8,'Biraz kalın'],[1,'Normal'],[1.25,'İnce']].map(([v,t])=>`<option value="${v}" ${v===(s.pitch||1)?'selected':''}>${t}</option>`).join('')}</select></div>
@@ -765,6 +767,22 @@ function quitSession(){
   endSession();
 }
 function endSession(){clearTimeout(autoT);stopRec();if(canSpeak)speechSynthesis.cancel();ses=null;$('#ses').classList.add('hidden');save();render()}
+// Akıllı günlük hedef: gün başında bekleyen tekrar ne kadar çoksa o gün o kadar az yeni kelime verilir.
+// Eşik, seçilen günlük hedefe göre ölçeklenir (20 kelimede: 60 tekrara kadar tam, 96'ya kadar 15, 150'ye kadar 10, 210'a kadar 5, üstünde 0).
+function goalFor(base,load){
+  const T=Math.max(40,base*3);
+  const f=load<=T?1:load<=T*1.6?.75:load<=T*2.5?.5:load<=T*3.5?.25:0;
+  return f===1?base:f?Math.max(5,Math.round(base*f/5)*5):0;
+}
+function dayGoal(){
+  const base=S.set.daily,t=today();
+  if(S.set.smart===false)return base;
+  if(!S.goal||S.goal.day!==t||S.goal.base!==base){
+    const load=dueCards(t).length+((S.log[t]&&S.log[t].r)||0); // gün başındaki tekrar yükü (bugün yapılanlar dahil)
+    S.goal={day:t,base,load,n:Math.min(base,goalFor(base,load))};
+  }
+  return S.goal.n;
+}
 function nextNewRelated(n){ // sıradaki kelimeyi al, yanına aynı konudan ve aynı seviyeden 2 yeni kelime ekle: yakın kelimeler birlikte öğrenilir
   const out=[],used=new Set();
   const fresh=W.filter(w=>!S.cards[w.id]);
@@ -779,8 +797,9 @@ function nextNewRelated(n){ // sıradaki kelimeyi al, yanına aynı konudan ve a
 }
 function startNew(){
   if(S.tn.day!==today())S.tn={day:today(),ids:[]};
-  let left=S.set.daily-S.tn.ids.length;
-  if(left<=0)left=10;
+  const dg=dayGoal();
+  let left=dg-S.tn.ids.length;
+  if(left<=0)left=dg<S.set.daily?5:10; // hedef dolduysa ek tur: yük yüksekken 5, normalde 10 kelime
   const ws=nextNewRelated(left);const queue=[];
   // bugün başlanıp yarıda bırakılan kelimeler: kalan adımları önce tamamlat
   const half=S.tn.ids.filter(id=>B[id]&&S.cards[id]&&S.cards[id].s<3);
